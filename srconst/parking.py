@@ -29,6 +29,9 @@ def ensure_fields():
 				{"fieldname": "parking_amount", "fieldtype": "Currency", "label": "Car Parking Amount (excl. GST)", "insert_after": "booking_amount", "default": 0,
 					"description": "Included in Total Sale Value and invoiced on its own 'Car Parking' line."},
 				{"fieldname": "parking_sales_invoice", "fieldtype": "Link", "options": "Sales Invoice", "label": "Parking Invoice", "insert_after": "sales_invoice", "read_only": 1},
+				{"fieldname": "car_parking_included", "fieldtype": "Check", "label": "Car Parking Included (free)", "insert_after": "parking_sales_invoice", "allow_on_submit": 1,
+					"description": "Parking is included in the sale price at no extra charge."},
+				{"fieldname": "parking_slot", "fieldtype": "Data", "label": "Parking Slot", "insert_after": "car_parking_included", "allow_on_submit": 1, "depends_on": "car_parking_included"},
 			]
 		},
 		update=True,

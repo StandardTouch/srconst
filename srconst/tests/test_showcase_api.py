@@ -171,6 +171,47 @@ class TestBookingFlow(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Flat Booking", booking.name, "docstatus"), 2)
 		self.assertEqual(frappe.db.get_value("Flat", self.flat, "booking_ref") or "", "")
 
+	def test_free_parking_is_set_and_removed_after_submit(self):
+		b = frappe.get_doc("Flat Booking", self._book()["booking"])
+		info = api.booking_info(self.flat)["booking"]
+		self.assertTrue(info["can_set_free_parking"])
+		self.assertEqual(info["car_parking_included"], 0)
+		api.set_free_parking(b.name, 1, " P-12 ")
+		b.reload()
+		self.assertEqual((b.docstatus, b.car_parking_included, b.parking_slot), (1, 1, "P-12"))
+		self.assertEqual(api.booking_info(self.flat)["booking"]["parking_slot"], "P-12")
+		self.assertEqual(frappe.db.count("Sales Invoice Item", {"parent": b.sales_invoice, "item_code": "Car Parking"}), 0)  # no charge, no invoice line
+		api.set_free_parking(b.name, 0)
+		b.reload()
+		self.assertEqual((b.car_parking_included, b.parking_slot or ""), (0, ""))
+
+	def test_collect_payment_in_cash_and_cheque(self):
+		from srconst import payments
+
+		b = frappe.get_doc("Flat Booking", self._book()["booking"])
+		frappe.get_doc("Sales Invoice", b.sales_invoice).submit()
+		with self.assertRaises(frappe.ValidationError):
+			payments.collect_payment(b.name, 1000, "x", "Credit Card")  # not a mode a Flat Installment can record
+		with self.assertRaises(frappe.ValidationError):
+			payments.collect_payment(b.name, 1000, "x", "Cheque")  # a cheque needs its number and date
+		with self.assertRaises(frappe.ValidationError):
+			payments.collect_payment(b.name, 1000, "x", "Cheque", reference_no="000123", reference_date=frappe.utils.nowdate())  # no bank account set for Cheque
+
+		cash = payments.collect_payment(b.name, 50000, "Booking amount", "Cash")
+		pe = frappe.get_doc("Payment Entry", cash.split()[2])
+		self.assertEqual((pe.docstatus, pe.mode_of_payment, pe.flat_booking_ref, pe.paid_amount), (1, "Cash", b.name, 50000))
+
+		bank = frappe.get_doc({"doctype": "Account", "account_name": "Showcase Test Bank", "parent_account": frappe.db.get_value("Account", {"account_type": "Bank", "is_group": 1, "company": b.company}, "name"), "company": b.company, "account_type": "Bank", "is_group": 0}).insert()
+		mop = frappe.get_doc("Mode of Payment", "Cheque")
+		mop.append("accounts", {"company": b.company, "default_account": bank.name})
+		mop.save()
+		chq = payments.collect_payment(b.name, 100000, "Installment 1", "Cheque", reference_no="000123", reference_date=frappe.utils.nowdate())
+		pe = frappe.get_doc("Payment Entry", chq.split()[2])
+		self.assertEqual((pe.docstatus, pe.mode_of_payment, pe.reference_no, pe.paid_to), (1, "Cheque", "000123", bank.name))
+		b.reload()
+		self.assertEqual(b.total_received, 150000)
+		self.assertEqual(frappe.db.get_value("Flat Installment", {"parent": b.name, "idx": 1}, "payment_mode"), "Cheque")
+
 	def test_one_time_booking(self):
 		start = str(frappe.utils.add_months(frappe.utils.nowdate(), 2))
 		res = self._book(payment_mode="one_time", installment_months=1, installment_start_date=start)
