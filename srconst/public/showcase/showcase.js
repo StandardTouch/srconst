@@ -877,10 +877,14 @@
 					<div><small>${__("Outstanding")}</small>${money(info.total_outstanding)}</div>
 				</div>
 				${info.parking_amount ? `<div class="muted">${__("Car parking included")}: ${money(info.parking_amount)}</div>` : ""}
+				${info.car_parking_included ? `<div class="muted">${__("Free car parking")}${info.parking_slot ? ": " + esc(info.parking_slot) : ""}</div>` : ""}
 				<div class="muted">${esc(paid)}${info.sales_invoice ? " · " + __("Invoice") + " " + esc(info.sales_invoice) : ""}</div></div>`;
 			const acts = this.q(".srs-sheet .acts");
 			if (info.can_add_parking && !info.parking_amount && acts && !acts.querySelector('[data-act="add-parking"]')) {
 				acts.insertAdjacentHTML("afterbegin", `<button class="alt" data-act="add-parking">${__("Add car parking")}</button>`);
+			}
+			if (info.can_set_free_parking && acts && !acts.querySelector('[data-act="free-parking"]')) {
+				acts.insertAdjacentHTML("afterbegin", `<button class="alt" data-act="free-parking">${__("Free car parking")}</button>`);
 			}
 			if (this.perms.cancel && info.docstatus === 1 && !info.pending_cancellation && acts && !acts.querySelector('[data-act="cancel-booking"]')) {
 				acts.insertAdjacentHTML("afterbegin", `<button class="danger" data-act="cancel-booking">${__("Cancel booking")}</button>`);
@@ -1352,6 +1356,29 @@
 			}
 		}
 
+		/* ---------- free car parking (no charge, no invoice) ---------- */
+		openFreeParking() {
+			const info = this.booking, u = this.level.units[this.unit];
+			if (!info) return;
+			this.modal(`<div class="mh"><h3>${__("Free car parking")} <em>${esc(u.name)}</em></h3><button class="x2" data-act="modal-close">✕</button></div>
+				<div class="mb">
+					<label>${__("Parking slot (optional)")}<input class="fld" id="fp-slot" maxlength="140" value="${esc(info.parking_slot || "")}"></label>
+					<div class="muted">${__("Car parking is included in the sale price at no extra charge. No invoice or installment changes.")}</div>
+				</div>
+				<div class="mf"><button class="alt" data-act="modal-close">${__("Cancel")}</button>${info.car_parking_included ? `<button class="alt" data-act="fp-remove">${__("Remove")}</button>` : ""}<button class="go" data-act="fp-save">${__("Save")}</button></div>`);
+		}
+
+		async fpSave(btn, included) {
+			this.busy(btn, true);
+			try {
+				await call("set_free_parking", { booking: this.booking.name, included: included ? 1 : 0, slot: included ? this.q("#fp-slot").value : "" });
+				this.closeModal();
+				await this.refreshSite();
+			} catch (e) {
+				this.busy(btn, false);
+			}
+		}
+
 		/* ---------- cancel a booking ---------- */
 		openCancel() {
 			const info = this.booking, u = this.level.units[this.unit];
@@ -1455,6 +1482,9 @@
 				return;
 			}
 			if (act === "add-parking") return this.openParking();
+			if (act === "free-parking") return this.openFreeParking();
+			if (act === "fp-save") return this.fpSave(t, true);
+			if (act === "fp-remove") return this.fpSave(t, false);
 			if (act === "pk-confirm") return this.pkConfirm(t);
 			if (act === "book") return this.openBooking();
 			if (act === "cancel-booking") return this.openCancel();

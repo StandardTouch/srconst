@@ -1216,6 +1216,9 @@ def booking_info(flat):
 			"booking_amount": b.booking_amount,
 			"parking_amount": flt(b.get("parking_amount")),
 			"can_add_parking": b.docstatus == 1 and not cancelled and frappe.get_meta("Flat Booking").has_field("parking_amount") and frappe.has_permission("Flat Booking", "write", b.name),
+			"car_parking_included": cint(b.get("car_parking_included")),
+			"parking_slot": b.get("parking_slot") or "",
+			"can_set_free_parking": b.docstatus == 1 and not cancelled and not flt(b.get("parking_amount")) and frappe.get_meta("Flat Booking").has_field("car_parking_included") and frappe.has_permission("Flat Booking", "write", b.name),
 			"parking_default": parking.default_amount(),
 			"parking_splittable": any(r.status == "Pending" and not flt(r.amount_received) for r in b.installments),
 			"total_received": b.total_received,
@@ -1245,6 +1248,24 @@ def add_parking(booking, mode="installments", due_date=None, parking_amount=None
 		_rollback("showcase_parking")
 		raise
 	return {"success": True, "sales_invoice": si}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_free_parking(booking, included=1, slot=""):
+	"""Mark a booking as having car parking included at no charge (or take the mark off). No invoice or installment changes."""
+	frappe.has_permission("Flat Booking", "write", booking, throw=True)
+	b = frappe.get_doc("Flat Booking", booking)
+	if not b.meta.has_field("car_parking_included"):
+		frappe.throw(_("The Car Parking Included field is missing on Flat Booking. Run bench migrate."))
+	if b.docstatus != 1:
+		frappe.throw(_("Booking {0} is not an active (submitted) booking").format(booking))
+	if flt(b.get("parking_amount")):
+		frappe.throw(_("This booking already has paid car parking"))
+	included = cint(included)
+	b.car_parking_included = included
+	b.parking_slot = (slot or "").strip()[:140] if included else ""
+	b.save()
+	return {"success": True, "car_parking_included": included, "parking_slot": b.parking_slot}
 
 
 @frappe.whitelist(methods=["POST"])
