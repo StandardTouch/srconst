@@ -254,7 +254,7 @@ doc_events = {
 		"on_trash": "srconst.showcase_sync.flat_changed",
 	},
 	"Building": {"after_insert": "srconst.showcase_sync.building_changed", "on_update": "srconst.showcase_sync.building_changed", "on_trash": "srconst.showcase_sync.building_changed"},
-	"Flat Booking": {"on_submit": "srconst.showcase_sync.booking_changed", "on_cancel": "srconst.showcase_sync.booking_changed", "on_update_after_submit": "srconst.showcase_sync.booking_changed"},
+	"Flat Booking": {"on_submit": "srconst.showcase_sync.booking_changed", "on_cancel": "srconst.showcase_sync.booking_changed", "before_update_after_submit": "srconst.booking_price.guard", "on_update_after_submit": ["srconst.booking_price.recalculate", "srconst.showcase_sync.booking_changed"]},
 	"Flat Booking Cancellation": {"on_submit": "srconst.showcase_sync.booking_changed"},
 	"Payment Entry": {"on_submit": "srconst.showcase_sync.payment_changed", "on_cancel": "srconst.showcase_sync.payment_changed"},
 	"Customer": {"onload": "srconst.customer_reminders.onload"},

@@ -212,6 +212,47 @@ class TestBookingFlow(FrappeTestCase):
 		self.assertEqual(b.total_received, 150000)
 		self.assertEqual(frappe.db.get_value("Flat Installment", {"parent": b.name, "idx": 1}, "payment_mode"), "Cheque")
 
+	def test_price_change_after_submit_recalculates_unpaid_installments(self):
+		from srconst import booking_price
+
+		booking_price.ensure_property()
+		b = frappe.get_doc("Flat Booking", self._book()["booking"])
+		self.assertEqual(len(b.installments), 6)
+		# installment 1 is part paid, so it must never move
+		frappe.db.set_value("Flat Installment", b.installments[0].name, {"amount_received": 1000, "status": "Partially Paid"})
+		b.reload()
+		old_first = b.installments[0].amount_due
+		b.total_sale_value = 5000000
+		b.save()
+		b.reload()
+		self.assertEqual(b.total_sale_value, 5000000)
+		self.assertAlmostEqual(b.total_with_gst, 5000000 * (1 + b.gst_rate / 100), places=2)
+		self.assertEqual(b.installments[0].amount_due, old_first)  # part paid row untouched
+		self.assertAlmostEqual(sum(r.amount_due for r in b.installments) + b.booking_amount, b.total_with_gst, places=2)  # the schedule still adds up
+		self.assertAlmostEqual(b.total_outstanding, b.total_with_gst - b.total_received, places=2)
+		with self.assertRaises(frappe.ValidationError):
+			b.total_sale_value = 1000  # lower than what is already due on the booking
+			b.save()
+
+	def test_price_change_after_submit_is_limited_to_the_price_roles(self):
+		from srconst import booking_price
+
+		booking_price.ensure_property()
+		b = frappe.get_doc("Flat Booking", self._book()["booking"])
+		users = frappe.get_all("Has Role", filters={"role": "SRC Finance Staff", "parenttype": "User"}, pluck="parent")
+		user = next((u for u in users if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+			and not (booking_price.PRICE_ROLES & set(frappe.get_roles(u))) and frappe.has_permission("Flat Booking", "write", user=u)), None)
+		if not user:
+			self.skipTest("no user with write access but without a price role on this site")
+		frappe.set_user(user)
+		try:
+			doc = frappe.get_doc("Flat Booking", b.name)
+			doc.total_sale_value = 4600000
+			with self.assertRaises(frappe.PermissionError):
+				doc.save()
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_one_time_booking(self):
 		start = str(frappe.utils.add_months(frappe.utils.nowdate(), 2))
 		res = self._book(payment_mode="one_time", installment_months=1, installment_start_date=start)
