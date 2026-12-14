@@ -41,3 +41,7 @@ def after_migrate():
 	from srconst import parking
 
 	parking.ensure_fields()
+
+	from srconst import booking_price
+
+	booking_price.ensure_property()
